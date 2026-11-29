@@ -99,6 +99,13 @@ android {
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/io.netty.versions.properties"
         }
+        // 64 ビットの物理エンジンのネイティブは、16 KB ページに対応させて作り直したもの（app/src/main/jniLibs。
+        // tools/build_boks2d_android.sh）を使う。Maven の版にも同じ名前の .so があるので、どちらを入れるかを決めておく。
+        // アプリ自身の jniLibs が先に選ばれる
+        jniLibs {
+            pickFirsts += "lib/arm64-v8a/libboks2d.so"
+            pickFirsts += "lib/x86_64/libboks2d.so"
+        }
     }
 }
 
