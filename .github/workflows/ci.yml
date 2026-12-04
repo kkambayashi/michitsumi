@@ -40,6 +40,10 @@ jobs:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: ./gradlew --no-daemon :core:test :server:build :app:testDebugUnitTest :app:assembleDebug
 
+      # Google Play の決まり（16 KB ページ）。物理エンジンの .so が、作り直したものに入れ替わっているか
+      - name: APK の 64 ビット用の .so が 16 KB ページに対応しているか
+        run: python3 tools/check_16kb_alignment.py app/build/outputs/apk/debug/app-debug.apk
+
       - name: APK をアップロード
         uses: actions/upload-artifact@v7
         with:

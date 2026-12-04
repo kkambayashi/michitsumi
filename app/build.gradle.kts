@@ -77,7 +77,7 @@ android {
             // 同じ鍵なので、Maps API キーの制限（この鍵の SHA-1）のまま地図が出て、debug ビルドの上にそのまま入れ替えられる。
             // ストアに出すときは、ここを本番用の鍵に替える
             signingConfig = signingConfigs.getByName("debug")
-            // R8（縮小・難読化）はまだ使わない。kotlinx.serialization・Ktor・dyn4j の keep ルールを確かめていないため
+            // R8（縮小・難読化）はまだ使わない。kotlinx.serialization・Ktor・Boks2d（JNI）の keep ルールを確かめていないため
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -98,6 +98,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/io.netty.versions.properties"
+        }
+        // 64 ビットの物理エンジンのネイティブは、16 KB ページに対応させて作り直したもの（app/src/main/jniLibs。
+        // tools/build_boks2d_android.sh）を使う。Maven の版にも同じ名前の .so があるので、どちらを入れるかを決めておく。
+        // アプリ自身の jniLibs が先に選ばれる
+        jniLibs {
+            pickFirsts += "lib/arm64-v8a/libboks2d.so"
+            pickFirsts += "lib/x86_64/libboks2d.so"
         }
     }
 }
@@ -138,6 +145,9 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
 
+    // テストは Android ではなくパソコンの JVM で動くので、物理エンジンのネイティブ（Mac・Linux 用）を足す。
+    // アプリには Android 用の版（.so）が入る
+    testRuntimeOnly("io.github.joaomcl:boks2d-jvm:${libs.versions.boks2d.get()}")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

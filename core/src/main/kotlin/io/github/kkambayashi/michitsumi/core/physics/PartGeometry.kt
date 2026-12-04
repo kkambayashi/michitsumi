@@ -13,7 +13,7 @@ import kotlin.math.sin
  * - 見た目（[shapes]）：丸い。線を太さ・丸い端・丸い曲がり角で描いたときと同じ形。
  *   アプリの絵（Compose Canvas）・共有ページの絵（SVG）と画像（PNG）・積む画面（[StackWorld.renderShapes]）がこれを使う
  * - 当たり判定（[collisionShapes]）：角ばらせている（丸い端・丸い継ぎ目より、置いたときに少し安定するため。`docs/decisions.md` の 18）。
- *   物理ボディ（dyn4j の fixture。[PartBodyFactory]）だけがこれを使う
+ *   物理ボディ（Box2D の形。[PartBodyFactory]）だけがこれを使う
  *
  * 丸い見た目は、角ばった当たり判定の内側に収まる（丸い端は四角い端の内側、丸い角はとがった角の内側）。
  * そのため、角で支え合ったときは、見た目が少し浮いて見えることがある。
