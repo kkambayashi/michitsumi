@@ -77,7 +77,7 @@ core/    io.github.kkambayashi.michitsumi.core（純 Kotlin。Android に依存�
   model/       Part, Pt, Kind, TrackPoint, Tower, Placement（データの形）
   geo/         軌跡 → パーツの変換（TrackFilter, Projection, Simplify, TrackToPart, ConversionParams）
   io/          GPX / JSON の軌跡ファイルの読み込み（TrackFileParser）
-  physics/     dyn4j の物理（PartGeometry, PartBodyFactory, StackWorld）
+  physics/     Box2D（Boks2d）の物理（PartGeometry, PartBodyFactory, StackWorld）
   challenge/   90 秒チャレンジの進行
   daily/       毎日 1 つずつ積むの塔
   weather/     天気（Sky, WalkWeather, OpenMeteo）
