@@ -59,7 +59,7 @@ internal fun ColumnScope.AboutContent() {
     Item("題字のフォント", "M PLUS Rounded 1c（SIL Open Font License 1.1）")
     Item("天気データ", "Open-Meteo.com（CC BY 4.0）")
     Item("地図", "Google マップ")
-    Item("物理演算", "dyn4j（BSD 3-Clause License）")
+    Item("物理演算", "Box2D（Copyright (c) 2022 Erin Catto）・Boks2d（Copyright (c) 2026 João (@joaomcl)）。どちらも MIT License")
     Item("そのほか", "Jetpack Compose・Ktor・Reorderable・Maps Compose ほか（Apache License 2.0）")
 }
 

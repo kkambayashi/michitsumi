@@ -2,9 +2,9 @@ package io.github.kkambayashi.michitsumi.core
 
 import io.github.kkambayashi.michitsumi.core.model.Part
 import io.github.kkambayashi.michitsumi.core.model.Pt
-import io.github.kkambayashi.michitsumi.core.physics.PartBodyFactory
 import io.github.kkambayashi.michitsumi.core.physics.PartGeometry
 import io.github.kkambayashi.michitsumi.core.physics.PartGeometry.Vec
+import io.github.kkambayashi.michitsumi.core.physics.StackWorld
 import io.github.kkambayashi.michitsumi.core.sample.SampleParts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,8 +19,8 @@ class PartGeometryTest {
     private val t = 0.1f
     private val h = t / 2.0
 
-    private fun part(vararg p: Pair<Float, Float>, closed: Boolean = false) =
-        Part(id = "t", points = p.map { Pt(it.first, it.second) }, thickness = t, closed = closed)
+    private fun part(vararg p: Pair<Float, Float>, closed: Boolean = false, id: String = "t") =
+        Part(id = id, points = p.map { Pt(it.first, it.second) }, thickness = t, closed = closed)
 
     private fun vertices(polys: List<PartGeometry.Polygon>) = polys.flatMap { it.points }
 
@@ -89,13 +89,17 @@ class PartGeometryTest {
     }
 
     @Test
-    fun `every polygon is convex and counterclockwise, and the physics accepts all of them`() {
-        val shapes = SampleParts.all + listOf(
-            part(-0.5f to 0f, 0.5f to 0f, -0.4f to 0.35f),
-            part(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f, closed = true),
-            part(-0.5f to 0f, 0.5f to 0f, -0.5f to 0.001f), // ほぼ折り返す
+    fun `every polygon is convex and counterclockwise, and the physics drops only collapsed joints`() {
+        // 物理に渡しても、当たり判定の形を 1 つも捨てない形
+        val keepsAll = SampleParts.all +
+            part(-0.5f to -0.5f, 0.5f to -0.5f, 0.5f to 0.5f, -0.5f to 0.5f, closed = true, id = "square-ring")
+        // 極端な角（太さ 0.1 なら、曲がりが 23° 以下か 157° 以上）。継ぎ目の点が 2 cm 以内に寄るので、
+        // Box2D が線とみなし、PartBodyFactory が飛ばす
+        val collapsedJoint = listOf(
+            part(-0.5f to 0f, 0.5f to 0f, -0.4f to 0.35f, id = "turn-159deg"),
+            part(-0.5f to 0f, 0.5f to 0f, -0.5f to 0.001f, id = "almost-fold"),
         )
-        for (p in shapes) {
+        for (p in keepsAll + collapsedJoint) {
             val polys = PartGeometry.collisionShapes(p)
             for (poly in polys) {
                 val ps = poly.points
@@ -108,7 +112,13 @@ class PartGeometryTest {
                     assertTrue("${p.id}: convex and counterclockwise", cross > 0)
                 }
             }
-            assertEquals(p.id, polys.size, PartBodyFactory.create(p).fixtureCount)
+            val shapeCount = StackWorld().use { it.place(p, x = 0.0, y = 2.0, angle = 0.0).shapeCount }
+            if (p in keepsAll) {
+                assertEquals(p.id, polys.size, shapeCount)
+            } else {
+                // 捨てるのは曲がり角の継ぎ目 1 つだけで、線分ごとの長方形は残る
+                assertEquals(p.id, polys.size - 1, shapeCount)
+            }
         }
     }
 
