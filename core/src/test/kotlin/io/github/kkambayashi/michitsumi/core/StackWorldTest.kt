@@ -83,11 +83,14 @@ class StackWorldTest {
     fun `a part dropped far off the platform falls and is removed`() {
         val world = StackWorld()
         val l = SampleParts.byId("sample-l")!!
-        world.place(l, x = 3.0, y = 1.0, angle = 0.0)
+        val piece = world.place(l, x = 3.0, y = 1.0, angle = 0.0)
         settle(world, maxSeconds = 6.0)
         val fallen = world.removeFallen()
         assertEquals(1, fallen.size)
         assertEquals(0.0, world.height(), 1e-9)
+        // 外したパーツのボディは消してあるので、触ったらすぐ止める（そのまま読むと、C のメモリを読み違える）
+        assertFailsWith<IllegalStateException> { piece.centerY }
+        assertFailsWith<IllegalStateException> { piece.push(0.0, 1.0) }
     }
 
     @Test
@@ -181,8 +184,11 @@ class StackWorldTest {
         assertEquals(Grip.WET.friction, mixing.mixFrictionForTest(Grip.NORMAL.friction, Grip.WET.friction), 1e-9)
         assertEquals(Grip.ICY.friction, mixing.mixFrictionForTest(Grip.ICY.friction, Grip.NORMAL.friction), 1e-9)
         assertEquals(Grip.ICY.friction, mixing.mixFrictionForTest(Grip.WET.friction, Grip.ICY.friction), 1e-9)
+        // Box2D から来る晴れの値（Float の 0.7f。Double にすると 0.69999…）も晴れとして扱い、滑りやすい方を取る枝に入れない
+        assertEquals(kotlin.math.sqrt(0.7 * 0.8), mixing.mixFrictionForTest(Grip.NORMAL.friction.toFloat().toDouble(), 0.8), 1e-6)
 
-        // 台との間：台の印で見分けて、どの天気のパーツでも晴れと同じ値にする（台は滑らない）。実際の接触の摩擦で確かめる
+        // 台との間：台の印で見分けて、どの天気のパーツでも晴れと同じ値にする（台は滑らない）。
+        // 触れている形の摩擦と印から求めた値で確かめる（Box2D は接触の摩擦を見せない。実際に効いているかは、滑る距離のテストで見る）
         val sunnyOnPlatform = kotlin.math.sqrt(Grip.NORMAL.friction * StackWorld.PLATFORM_FRICTION)
         assertEquals(sunnyOnPlatform, StackWorld.PLATFORM_CONTACT_FRICTION, 1e-9)
         for (grip in Grip.entries) {
@@ -193,6 +199,24 @@ class StackWorldTest {
             assertTrue("${grip.name} touches the platform", frictions.isNotEmpty())
             frictions.forEach { assertEquals(grip.name, sunnyOnPlatform, it, 1e-9) }
         }
+    }
+
+    @Test
+    fun `ほかのワールドを閉じても、摩擦の決め方は変わらない`() {
+        // Boks2d 0.1.1 は摩擦のコールバックを、ワールドごとではなくスレッドに 1 つだけ持つ（最後に登録したもの）。
+        // それを登録したワールドを閉じると外れ、残ったワールドの摩擦が掛け算になる（雪の棒は台から滑り落ちる）。
+        // アプリでは、90 秒チャレンジから戻ると、チャレンジのワールドが閉じて、毎日や通常のワールドが残る
+        fun slideOnPlatform(closeAnother: Boolean): Double {
+            val world = StackWorld()
+            val piece = world.place(SampleParts.byId("sample-bar")!!, x = -0.2, y = 0.3, angle = Math.PI / 2, grip = Grip.ICY)
+            settle(world)
+            if (closeAnother) StackWorld().close()
+            val start = piece.centerX
+            piece.push(1.5, 0.0)
+            repeat(120) { world.step(1.0 / 60.0) }
+            return piece.centerX - start
+        }
+        assertEquals(slideOnPlatform(closeAnother = false), slideOnPlatform(closeAnother = true), 0.01)
     }
 
     @Test

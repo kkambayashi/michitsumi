@@ -45,6 +45,14 @@ class StackWorld(
     /** 物理エンジン（Box2D）のワールド。外からは触らせない（[Piece] とテスト用の関数を通す）。C のメモリなので [close] で消す */
     private val world: World = World(WorldDef(gravity = Vec2(0f, GRAVITY)))
 
+    /**
+     * 摩擦の混ぜ方（[mixFriction]）を Box2D に渡す関数。
+     * Boks2d 0.1.1 は、これをワールドごとではなく、スレッドに 1 つだけ持つ（最後に登録したもの）。登録したワールドを閉じると外れ、
+     * 残ったワールドの摩擦が掛け算になる（雪のパーツと台が 0.045 になり、台から滑り落ちる）。アプリでは、90 秒チャレンジから戻ると
+     * チャレンジのワールドが閉じて、毎日や通常のワールドが残る。そのため [step] のたびに登録し直す
+     */
+    private val frictionCallback: (Float, Int, Float, Int) -> Float = ::mixFrictionCallback
+
     private val platform: Body
     private val placed = LinkedHashMap<Body, Part>()
 
@@ -102,8 +110,8 @@ class StackWorld(
     }
 
     init {
-        // 摩擦の混ぜ方（パーツどうしと、台との間。[mixFriction]）
-        world.setFrictionCallback(::mixFrictionCallback)
+        // 摩擦の混ぜ方（パーツどうしと、台との間。[mixFriction]）。[step] のたびにも登録し直す（[frictionCallback]）
+        world.setFrictionCallback(frictionCallback)
 
         platform = world.createBody(BodyDef(type = BodyType.Static, position = Vec2(0f, (-platformThickness / 2.0).toFloat())))
         val shape = platform.createPolygonShape(
@@ -211,6 +219,8 @@ class StackWorld(
      */
     fun step(elapsedSeconds: Double) {
         checkOpen()
+        // ほかのワールドを閉じて外れていても、このワールドの摩擦の混ぜ方で進める（[frictionCallback]）
+        world.setFrictionCallback(frictionCallback)
         // 一度に進めすぎない（アプリ復帰時など）
         pendingTime += elapsedSeconds.coerceIn(0.0, 0.1)
         var steps = 0
@@ -330,27 +340,36 @@ class StackWorld(
     }
 
     /**
+     * [body] が、いま置いてあるパーツか。落ちて外した（[removeFallen]）・片付けた（[clear]）パーツのボディは Box2D で消してあり、
+     * 触ると C のメモリを読み違える（落ちるか、番号を使い回した別のボディの値が返る）ので止める
+     */
+    private fun checkPlaced(body: Body) {
+        checkOpen()
+        check(body in placed) { "外したパーツ（removeFallen・clear）は使えない" }
+    }
+
+    /**
      * 置いたパーツ 1 つ（[place] が返す）の持ち手。物理エンジンのボディは中に隠し、使う側には位置・速さなどだけを見せる。
      * iOS 版で物理エンジンを替えるときに、StackWorld の外を直さずに済むようにするため
      */
     class Piece internal constructor(internal val body: Body, private val owner: StackWorld) {
         /** 重心の位置 [m] */
-        val centerX: Double get() { owner.checkOpen(); return body.worldCenter.x.toDouble() }
-        val centerY: Double get() { owner.checkOpen(); return body.worldCenter.y.toDouble() }
+        val centerX: Double get() { owner.checkPlaced(body); return body.worldCenter.x.toDouble() }
+        val centerY: Double get() { owner.checkPlaced(body); return body.worldCenter.y.toDouble() }
 
         /** 速さ [m/s] */
-        val velocityX: Double get() { owner.checkOpen(); return body.linearVelocity.x.toDouble() }
-        val velocityY: Double get() { owner.checkOpen(); return body.linearVelocity.y.toDouble() }
+        val velocityX: Double get() { owner.checkPlaced(body); return body.linearVelocity.x.toDouble() }
+        val velocityY: Double get() { owner.checkPlaced(body); return body.linearVelocity.y.toDouble() }
 
         /** 当たり判定の形（角ばった多角形）の数 */
-        val shapeCount: Int get() { owner.checkOpen(); return body.shapeCount }
+        val shapeCount: Int get() { owner.checkPlaced(body); return body.shapeCount }
 
         /** 当たり判定の形ごとの、面の摩擦 */
-        val frictions: List<Double> get() { owner.checkOpen(); return body.getShapes().map { it.friction.toDouble() } }
+        val frictions: List<Double> get() { owner.checkPlaced(body); return body.getShapes().map { it.friction.toDouble() } }
 
         /** この速さ [m/s] で動かす。止まっていたパーツも起こして動かす */
         fun push(vx: Double, vy: Double) {
-            owner.checkOpen()
+            owner.checkPlaced(body)
             body.isAwake = true
             body.linearVelocity = Vec2(vx.toFloat(), vy.toFloat())
         }
@@ -383,13 +402,14 @@ class StackWorld(
 
     /**
      * パーツどうしが触れたときの摩擦（[mixFriction]）。
-     * Box2D には、ワールドに設定した混ぜ方を読み出す方法が無いので、同じ関数を直接呼ぶ（設定し忘れは、滑り方のテストで分かる）
+     * Box2D には、ワールドに設定した混ぜ方を読み出す方法が無いので、同じ関数を直接呼ぶ（設定し忘れや、外れたことは、滑る距離のテストで分かる）
      */
     internal fun mixFrictionForTest(friction1: Double, friction2: Double): Double = mixFriction(friction1, 0, friction2, 0)
 
     /**
      * [piece] がいま触れている接触ごとの摩擦（台との接触は、台の値で置き換えたあと）。
-     * Box2D の接触は摩擦を見せないので、触れている形の摩擦と印から [mixFriction] で求める
+     * Box2D の接触は摩擦を見せないので、触れている形の摩擦と印から [mixFriction] で求める。
+     * Box2D で実際に効いているかは、この値では分からない（滑る距離のテストで見る）
      */
     internal fun contactFrictionsForTest(piece: Piece): List<Double> =
         piece.body.getContactData().map { c ->
@@ -511,11 +531,17 @@ class StackWorld(
          * - パーツどうし：滑りやすい面（雨・雪の日のパーツ。[Grip]）があれば、滑りやすい方の値。雪のパーツを乗せても、
          *   雪のパーツの上に乗せても滑る（掛けて平方根だと、相手の面に引っ張られて、ほとんど滑らなかった）。
          *   晴れのパーツどうしなどは、掛けて平方根
+         *
+         * 滑りやすいかは Float どうしで比べる。Box2D から来る値は Float で、晴れの 0.7f は Double にすると 0.69999… になり、
+         * Double のまま比べると晴れの面まで滑りやすい面に入ってしまう（今は min も平方根も 0.7 で同じだが、晴れより摩擦の大きい面を足すとずれる）
          */
-        private fun mixFriction(friction1: Double, material1: Int, friction2: Double, material2: Int): Double = when {
-            material1 == PLATFORM_MATERIAL || material2 == PLATFORM_MATERIAL -> PLATFORM_CONTACT_FRICTION
-            friction1 < Grip.NORMAL.friction || friction2 < Grip.NORMAL.friction -> min(friction1, friction2)
-            else -> sqrt(friction1 * friction2)
+        private fun mixFriction(friction1: Double, material1: Int, friction2: Double, material2: Int): Double {
+            val slipperyBelow = Grip.NORMAL.friction.toFloat()
+            return when {
+                material1 == PLATFORM_MATERIAL || material2 == PLATFORM_MATERIAL -> PLATFORM_CONTACT_FRICTION
+                friction1.toFloat() < slipperyBelow || friction2.toFloat() < slipperyBelow -> min(friction1, friction2)
+                else -> sqrt(friction1 * friction2)
+            }
         }
 
         /** Box2D に渡す形（Float）。中の計算は [mixFriction] */
